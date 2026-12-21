@@ -2,6 +2,7 @@ package sockjs
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,13 @@ func (h *handler) xhrSend(rw http.ResponseWriter, req *http.Request) {
 	}
 	var messages []string
 	err := json.NewDecoder(req.Body).Decode(&messages)
+	// A body cut off by http.MaxBytesReader can batch several valid messages. An error status makes the client close
+	// and reconnect, instead of losing them without knowing.
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		httpError(rw, "Payload too large.", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err == io.EOF {
 		httpError(rw, "Payload expected.", http.StatusInternalServerError)
 		return
