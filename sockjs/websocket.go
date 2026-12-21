@@ -1,7 +1,9 @@
 package sockjs
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -42,12 +44,17 @@ func (h *handler) sockjsWebsocket(rw http.ResponseWriter, req *http.Request) {
 	}
 	readCloseCh := make(chan struct{})
 	go func() {
-		var d []string
 		for {
-			err := conn.ReadJSON(&d)
+			d, tooLarge, err := readMessages(conn, h.options.WebsocketReadLimit)
 			if err != nil {
 				close(readCloseCh)
 				return
+			}
+			if tooLarge {
+				if h.options.WebsocketReadLimitExceeded != nil {
+					h.options.WebsocketReadLimitExceeded(sess)
+				}
+				continue
 			}
 			sess.accept(d...)
 		}
@@ -59,6 +66,27 @@ func (h *handler) sockjsWebsocket(rw http.ResponseWriter, req *http.Request) {
 	}
 	sess.close()
 	conn.Close()
+}
+
+// readMessages reads the next frame like conn.ReadJSON, but stops reading once a frame is over limit.
+// The limit counts the bytes after permessage-deflate, because SetReadLimit counts them before, and a small
+// compressed frame can unpack to gigabytes. The rest of a dropped frame is skipped by the next NextReader
+// call without being unpacked.
+func readMessages(conn *websocket.Conn, limit int64) (messages []string, tooLarge bool, err error) {
+	_, r, err := conn.NextReader()
+	if err != nil {
+		return nil, false, err
+	}
+	if limit <= 0 {
+		err = json.NewDecoder(r).Decode(&messages)
+		return messages, false, err
+	}
+	lr := &io.LimitedReader{R: r, N: limit + 1}
+	err = json.NewDecoder(lr).Decode(&messages)
+	if lr.N <= 0 {
+		return nil, true, nil
+	}
+	return messages, false, err
 }
 
 type wsReceiver struct {

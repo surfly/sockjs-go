@@ -46,6 +46,11 @@ type Options struct {
 	// WebsocketWriteTimeout is a custom write timeout for Websocket underlying network connection.
 	// A zero value means writes will not time out.
 	WebsocketWriteTimeout time.Duration
+	// WebsocketReadLimit is the largest Websocket message, in bytes once unpacked, that is read into memory.
+	// A larger message is dropped and the connection stays open. A zero value means no limit.
+	WebsocketReadLimit int64
+	// WebsocketReadLimitExceeded, if set, is called for every message dropped because of WebsocketReadLimit.
+	WebsocketReadLimitExceeded func(Session)
 	// In order to keep proxies and load balancers from closing long running http requests we need to pretend that the connection is active
 	// and send a heartbeat packet once in a while. This setting controls how often this is done.
 	// By default a heartbeat packet is sent every 25 seconds.
